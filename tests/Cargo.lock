@@ -2002,26 +2002,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "program-tests"
-version = "0.1.0"
-dependencies = [
- "agave-feature-set",
- "anchor-lang",
- "litesvm",
- "rakurai_activation",
- "rakurai_client_config",
- "rakurai_tip_manager",
- "reward_distribution",
- "solana-account",
- "solana-address 2.7.0",
- "solana-instruction 3.5.1",
- "solana-keypair",
- "solana-message 4.6.0",
- "solana-signer",
- "solana-transaction",
-]
-
-[[package]]
 name = "qstring"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4248,6 +4228,27 @@ name = "tap"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
+
+[[package]]
+name = "tests"
+version = "0.1.0"
+dependencies = [
+ "agave-feature-set",
+ "anchor-lang",
+ "litesvm",
+ "rakurai_activation",
+ "rakurai_client_config",
+ "rakurai_tip_manager",
+ "reward_distribution",
+ "solana-account",
+ "solana-address 2.7.0",
+ "solana-clock 3.2.1",
+ "solana-instruction 3.5.1",
+ "solana-keypair",
+ "solana-message 4.6.0",
+ "solana-signer",
+ "solana-transaction",
+]
 
 [[package]]
 name = "thiserror"

@@ -9,7 +9,7 @@ members = [
 ]
 resolver = "2"
 # Test harness has its own workspace/lockfile so LiteSVM never leaks into SBF builds.
-exclude = ["program-tests"]
+exclude = ["tests"]
 
 [workspace.metadata.cli]
 solana = "4.2.2"

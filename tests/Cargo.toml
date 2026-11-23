@@ -1,5 +1,5 @@
 [package]
-name = "program-tests"
+name = "tests"
 description = "LiteSVM integration tests run against the compiled SBF programs, with the direct-mapping feature gates toggled"
 edition = "2021"
 rust-version = "1.98"
@@ -19,6 +19,7 @@ rakurai_client_config = { path = "../programs/rakurai_client_config", features =
 rakurai_tip_manager = { path = "../programs/rakurai_tip_manager", features = ["no-entrypoint"] }
 reward_distribution = { path = "../programs/reward_distribution", features = ["no-entrypoint"] }
 solana-account = "4.3.0"
+solana-clock = "3.2.1"
 solana-address = "2"
 solana-instruction = "~3.5.0"
 solana-keypair = "3.1.2"
