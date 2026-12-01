@@ -105,7 +105,7 @@ impl Uuid {
 /// Versioned config payload shared by global and validator PDAs.
 ///
 /// Discriminant 0 (`V1`) is reserved so existing `V2` accounts (discriminant 1)
-/// keep decoding after ConfigV1 was removed. `V3` is discriminant 2, `V4` is 3.
+/// keep decoding after ConfigV1 was removed. `V3` is discriminant 2, `V4` is 3, `V5` is 4.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq)]
 pub enum Config {
     /// Former ConfigV1 — unsupported. Writing or validating this variant fails.
@@ -113,6 +113,7 @@ pub enum Config {
     V2(ConfigV2),
     V3(ConfigV3),
     V4(ConfigV4),
+    V5(ConfigV5),
 }
 
 impl Config {
@@ -122,13 +123,14 @@ impl Config {
             Config::V2(v2) => v2.validate(limits),
             Config::V3(v3) => v3.validate(limits),
             Config::V4(v4) => v4.validate(limits),
+            Config::V5(v5) => v5.validate(limits),
         }
     }
 
     pub fn as_v2(&self) -> Result<&ConfigV2> {
         match self {
             Config::V2(v2) => Ok(v2),
-            Config::V1 | Config::V3(_) | Config::V4(_) => {
+            Config::V1 | Config::V3(_) | Config::V4(_) | Config::V5(_) => {
                 Err(error!(crate::ConfigError::UnexpectedConfigVersion))
             }
         }
@@ -137,7 +139,7 @@ impl Config {
     pub fn as_v3(&self) -> Result<&ConfigV3> {
         match self {
             Config::V3(v3) => Ok(v3),
-            Config::V1 | Config::V2(_) | Config::V4(_) => {
+            Config::V1 | Config::V2(_) | Config::V4(_) | Config::V5(_) => {
                 Err(error!(crate::ConfigError::UnexpectedConfigVersion))
             }
         }
@@ -146,7 +148,16 @@ impl Config {
     pub fn as_v4(&self) -> Result<&ConfigV4> {
         match self {
             Config::V4(v4) => Ok(v4),
-            Config::V1 | Config::V2(_) | Config::V3(_) => {
+            Config::V1 | Config::V2(_) | Config::V3(_) | Config::V5(_) => {
+                Err(error!(crate::ConfigError::UnexpectedConfigVersion))
+            }
+        }
+    }
+
+    pub fn as_v5(&self) -> Result<&ConfigV5> {
+        match self {
+            Config::V5(v5) => Ok(v5),
+            Config::V1 | Config::V2(_) | Config::V3(_) | Config::V4(_) => {
                 Err(error!(crate::ConfigError::UnexpectedConfigVersion))
             }
         }
@@ -161,17 +172,30 @@ impl Config {
         match self {
             Config::V3(v3) => Ok(v3.clone()),
             Config::V2(v2) => Ok(ConfigV3::from_v2(v2.clone())),
-            Config::V1 | Config::V4(_) => Err(error!(crate::ConfigError::UnexpectedConfigVersion)),
+            Config::V1 | Config::V4(_) | Config::V5(_) => {
+                Err(error!(crate::ConfigError::UnexpectedConfigVersion))
+            }
         }
     }
 
-    /// Prefer V4; project V3/V2 into the single-URL + options layout.
+    /// Prefer V4; project V3/V2 into the single-URL + options layout. V5 is projected down
+    /// (dropping `tpu_leader`) so V4-only readers keep working.
     pub fn to_v4(&self) -> Result<ConfigV4> {
         match self {
             Config::V4(v4) => Ok(v4.clone()),
             Config::V3(v3) => Ok(ConfigV4::from_v3(v3.clone())),
             Config::V2(v2) => Ok(ConfigV4::from_v3(ConfigV3::from_v2(v2.clone()))),
+            Config::V5(v5) => Ok(ConfigV4::from_v5_lossy(v5.clone())),
             Config::V1 => Err(error!(crate::ConfigError::UnexpectedConfigVersion)),
+        }
+    }
+
+    /// Prefer V5; project V4/V3/V2 with `tpu_leader = false`.
+    pub fn to_v5(&self) -> Result<ConfigV5> {
+        match self {
+            Config::V5(v5) => Ok(v5.clone()),
+            Config::V1 => Err(error!(crate::ConfigError::UnexpectedConfigVersion)),
+            Config::V2(_) | Config::V3(_) | Config::V4(_) => Ok(ConfigV5::from_v4(self.to_v4()?)),
         }
     }
 
@@ -180,7 +204,7 @@ impl Config {
     pub fn migrate_to_v3(&mut self) -> bool {
         let v2 = match self {
             Config::V2(v2) => v2.clone(),
-            Config::V1 | Config::V3(_) | Config::V4(_) => return false,
+            Config::V1 | Config::V3(_) | Config::V4(_) | Config::V5(_) => return false,
         };
         *self = Config::V3(ConfigV3::from_v2(v2));
         true
@@ -189,12 +213,26 @@ impl Config {
     /// Rewrite V2/V3 as V4 in place. Returns `true` if the version changed.
     pub fn migrate_to_v4(&mut self) -> bool {
         let v4 = match self {
-            Config::V4(_) => return false,
+            Config::V4(_) | Config::V5(_) => return false,
             Config::V1 => return false,
             Config::V2(v2) => ConfigV4::from_v3(ConfigV3::from_v2(v2.clone())),
             Config::V3(v3) => ConfigV4::from_v3(v3.clone()),
         };
         *self = Config::V4(v4);
+        true
+    }
+
+    /// Rewrite V2/V3/V4 as V5 in place (`tpu_leader = false`). Returns `true` if the version
+    /// changed.
+    pub fn migrate_to_v5(&mut self) -> bool {
+        if matches!(self, Config::V5(_) | Config::V1) {
+            return false;
+        }
+        let Ok(v4) = self.to_v4() else {
+            return false;
+        };
+        let v5 = ConfigV5::from_v4(v4);
+        *self = Config::V5(v5);
         true
     }
 }
@@ -393,6 +431,89 @@ impl ConfigV4 {
             .iter()
             .any(|set| set.mev && set.enable_tpu_p2c_update)
     }
+
+    /// Down-projection of V5 (drops per-URL `tpu_leader`).
+    pub fn from_v5_lossy(v5: ConfigV5) -> Self {
+        Self {
+            block_engine: v5.block_engine,
+            p2c: P2cV4 {
+                sets: v5
+                    .p2c
+                    .sets
+                    .into_iter()
+                    .map(|entry| P2cEntryV4 {
+                        name: entry.name,
+                        url: entry.url,
+                        mev: entry.mev,
+                        resell: entry.resell,
+                        enable_tpu_p2c_update: entry.enable_tpu_p2c_update,
+                    })
+                    .collect(),
+            },
+            virtual_priority: v5.virtual_priority,
+            sch_config: v5.sch_config,
+        }
+    }
+}
+
+/// V5 payload: V4 plus per-P2C-URL `tpu_leader` (TPU stream in every banking state).
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq)]
+pub struct ConfigV5 {
+    pub block_engine: BlockEngineV4,
+    pub p2c: P2cV5,
+    pub virtual_priority: VirtualPriorityV1,
+    pub sch_config: SchedConfig,
+}
+
+impl ConfigV5 {
+    pub fn empty() -> Self {
+        Self::from_v4(ConfigV4::empty())
+    }
+
+    pub fn from_v4(v4: ConfigV4) -> Self {
+        Self {
+            block_engine: v4.block_engine,
+            p2c: P2cV5 {
+                sets: v4
+                    .p2c
+                    .sets
+                    .into_iter()
+                    .map(|entry| P2cEntryV5 {
+                        name: entry.name,
+                        url: entry.url,
+                        mev: entry.mev,
+                        resell: entry.resell,
+                        enable_tpu_p2c_update: entry.enable_tpu_p2c_update,
+                        tpu_leader: false,
+                    })
+                    .collect(),
+            },
+            virtual_priority: v4.virtual_priority,
+            sch_config: v4.sch_config,
+        }
+    }
+
+    pub fn validate(&self, limits: &ConfigLimits) -> Result<()> {
+        validate_sections_v5(
+            &self.block_engine,
+            &self.p2c,
+            &self.virtual_priority,
+            limits,
+        )
+    }
+
+    /// True if any Mev endpoint enables TPU→P2C forwarding (forward states only).
+    pub fn any_tpu_p2c_update_enabled(&self) -> bool {
+        self.p2c
+            .sets
+            .iter()
+            .any(|set| set.mev && set.enable_tpu_p2c_update)
+    }
+
+    /// True if any Mev endpoint enables the TPU-leader stream (all banking states).
+    pub fn any_tpu_leader_enabled(&self) -> bool {
+        self.p2c.sets.iter().any(|set| set.mev && set.tpu_leader)
+    }
 }
 
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq)]
@@ -511,6 +632,23 @@ pub struct P2cEntryV4 {
     pub mev: bool,
     pub resell: bool,
     pub enable_tpu_p2c_update: bool,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq)]
+pub struct P2cV5 {
+    pub sets: Vec<P2cEntryV5>,
+}
+
+/// V4 entry plus `tpu_leader`: stream every TPU txn (hashed with the leader identity) in all
+/// banking states. Requires `mev`.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq)]
+pub struct P2cEntryV5 {
+    pub name: Uuid,
+    pub url: String,
+    pub mev: bool,
+    pub resell: bool,
+    pub enable_tpu_p2c_update: bool,
+    pub tpu_leader: bool,
 }
 
 /// Expanded runtime view of one enabled stream on a [`P2cEntryV4`].
@@ -890,6 +1028,57 @@ fn validate_sections_v4(
     for entry in &p2c.sets {
         require!(
             entry.mev || entry.resell || entry.enable_tpu_p2c_update,
+            crate::ConfigError::InvalidP2cOptions
+        );
+        validate_urls(
+            std::iter::once(entry.url.as_str()),
+            limits.max_url_len as usize,
+        )?;
+    }
+    for entry in &virtual_priority.sets {
+        require!(
+            entry.url.len() <= limits.max_vp_entries_per_set as usize,
+            crate::ConfigError::TooManyVpEntries
+        );
+        for vp in &entry.url {
+            require!(
+                vp.value.is_finite() && (0.0..=1.0).contains(&vp.value),
+                crate::ConfigError::InvalidVpValue
+            );
+        }
+    }
+    Ok(())
+}
+
+fn validate_sections_v5(
+    block_engine: &BlockEngineV4,
+    p2c: &P2cV5,
+    virtual_priority: &VirtualPriorityV1,
+    limits: &ConfigLimits,
+) -> Result<()> {
+    let limits = limits.as_v1()?;
+    require!(
+        block_engine.sets.len() <= limits.max_sets_per_section as usize,
+        crate::ConfigError::TooManySets
+    );
+    require!(
+        p2c.sets.len() <= limits.max_sets_per_section as usize,
+        crate::ConfigError::TooManySets
+    );
+    require!(
+        virtual_priority.sets.len() <= limits.max_sets_per_section as usize,
+        crate::ConfigError::TooManySets
+    );
+
+    for entry in &block_engine.sets {
+        validate_urls(
+            std::iter::once(entry.url.url.as_str()),
+            limits.max_url_len as usize,
+        )?;
+    }
+    for entry in &p2c.sets {
+        require!(
+            entry.mev || entry.resell || entry.enable_tpu_p2c_update || entry.tpu_leader,
             crate::ConfigError::InvalidP2cOptions
         );
         validate_urls(

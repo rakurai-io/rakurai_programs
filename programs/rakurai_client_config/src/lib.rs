@@ -99,6 +99,18 @@ pub mod rakurai_client_config {
         Ok(())
     }
 
+    /// Manager-only: rewrite V2/V3/V4 global payload as V5 (`tpu_leader = false`).
+    /// No-op if already V5. Reallocs to fit.
+    pub fn migrate_global_to_v5(ctx: Context<MigrateGlobalToV4>) -> Result<()> {
+        ctx.accounts.global.config.migrate_to_v5();
+        GlobalConfig::realloc_to_fit(
+            &ctx.accounts.global,
+            &ctx.accounts.manager,
+            &ctx.accounts.system_program,
+        )?;
+        Ok(())
+    }
+
     /// Manager-only: create per-vote validator PDA, copying current global config + limits.
     /// `operator` may later propose changes via the proposal PDA.
     pub fn init_validator(ctx: Context<InitValidator>, operator: Pubkey) -> Result<()> {
@@ -158,6 +170,17 @@ pub mod rakurai_client_config {
     /// Manager-only: rewrite V2/V3 validator payload as V4. No-op if already V4.
     pub fn migrate_validator_to_v4(ctx: Context<MigrateValidatorToV4>) -> Result<()> {
         ctx.accounts.validator.config.migrate_to_v4();
+        ValidatorConfig::realloc_to_fit(
+            &ctx.accounts.validator,
+            &ctx.accounts.manager,
+            &ctx.accounts.system_program,
+        )?;
+        Ok(())
+    }
+
+    /// Manager-only: rewrite V2/V3/V4 validator payload as V5. No-op if already V5.
+    pub fn migrate_validator_to_v5(ctx: Context<MigrateValidatorToV4>) -> Result<()> {
+        ctx.accounts.validator.config.migrate_to_v5();
         ValidatorConfig::realloc_to_fit(
             &ctx.accounts.validator,
             &ctx.accounts.manager,
@@ -231,6 +254,17 @@ pub mod rakurai_client_config {
     /// Operator-only: rewrite V2/V3 proposal payload as V4. No-op if already V4.
     pub fn migrate_proposal_to_v4(ctx: Context<MigrateProposalToV4>) -> Result<()> {
         ctx.accounts.proposal.config.migrate_to_v4();
+        ValidatorProposal::realloc_to_fit(
+            &ctx.accounts.proposal,
+            &ctx.accounts.operator,
+            &ctx.accounts.system_program,
+        )?;
+        Ok(())
+    }
+
+    /// Operator-only: rewrite V2/V3/V4 proposal payload as V5. No-op if already V5.
+    pub fn migrate_proposal_to_v5(ctx: Context<MigrateProposalToV4>) -> Result<()> {
+        ctx.accounts.proposal.config.migrate_to_v5();
         ValidatorProposal::realloc_to_fit(
             &ctx.accounts.proposal,
             &ctx.accounts.operator,
