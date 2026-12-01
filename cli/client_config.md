@@ -47,7 +47,7 @@ Worked example — add P2C `p2c-new-1` on global when global already has `p2c-ma
 }
 ```
 
-Same pattern for a new **block engine** or **virtual-priority** set. Block engine allows **one URL per UUID**. P2C is **one URL per UUID** with optional `mev` / `resell` / `enable_tpu_p2c_update` (at least one of mev|resell; TPU only with mev).
+Same pattern for a new **block engine** or **virtual-priority** set. Block engine allows **one URL per UUID**. P2C is **one URL per UUID** with optional `mev` / `resell` / `enable_tpu_p2c_update` / `tpu_leader` (at least one of mev|resell; TPU and tpu_leader only with mev).
 
 [`examples/validator_config_overlay.json`](./examples/validator_config_overlay.json) is **not** a write template. It only shows extra validator-named sets. Fold those extras into a full current snapshot before `validator update` or `proposal submit`.
 
@@ -97,7 +97,8 @@ Each file has all three sections. See [`examples/validator_config.json`](./examp
         "url": "https://p2c1.example",
         "mev": true,
         "resell": true,
-        "enable_tpu_p2c_update": true
+        "enable_tpu_p2c_update": true,
+        "tpu_leader": true
       }
     ]
   },
@@ -116,7 +117,7 @@ Each file has all three sections. See [`examples/validator_config.json`](./examp
 | Section | Fields |
 |---------|--------|
 | Block engine | One `url` object per UUID: `url`, `max_bundles`, `period_ms`, `max_bundle_burst` (`0` = unlimited / treat burst as `max_bundles` when quota is set). Scheduler **receives bundles** from these URLs. |
-| P2C | One `url` per UUID. Optional `resell` → `StartExpiringPacketStream` (no boost/TPU). Optional `mev` → `StartExpiringMevPacketStream` (boost); optional `enable_tpu_p2c_update` → TPU on Mev path. Both may be true (two connections, distinct hashes). See [Post-pack confirmations](https://docs.rakurai.io/docs/services/rakurai_jito_private/rakurai_docs/transaction_inclusion/post_pack_confirmations). |
+| P2C | One `url` per UUID. Optional `resell` → `StartExpiringPacketStream` (no boost/TPU). Optional `mev` → `StartExpiringMevPacketStream` (boost); optional `enable_tpu_p2c_update` → TPU on Mev path (forward states only); optional `tpu_leader` → `StartExpiringTpuLeaderPacketStream`, every TPU txn in all banking states, hashed with the leader identity and boosted like Mev. Existing V2–V4 accounts: run `migrate-to-v5` (tpu_leader defaults off). Both may be true (two connections, distinct hashes). See [Post-pack confirmations](https://docs.rakurai.io/docs/services/rakurai_jito_private/rakurai_docs/transaction_inclusion/post_pack_confirmations). |
 | Virtual priority | `key` (tip-account pubkey), `value` (fraction of that tip in `[0.0, 1.0]`; e.g. `0.1` = 10%) |
 
 `name` is truncated to 32 bytes. Omit `--config-file` on `global init` to create empty sets, then update with a full file.

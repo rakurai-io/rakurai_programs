@@ -6,7 +6,7 @@ use {
     rakurai_client_config::{
         sdk::{
             BlockEngineConfig, BlockEngineEntryV4, BlockEngineV4, BundlesConfig, Config,
-            ConfigLimits, ConfigV4, P2cEntryV4, P2cV4, SchedConfig, Uuid, ValidatorProposal,
+            ConfigLimits, ConfigV5, P2cEntryV5, P2cV5, SchedConfig, Uuid, ValidatorProposal,
             VirtualPriorityConfig, VirtualPriorityEntryV1, VirtualPriorityV1, effective_config,
             name_from_str,
         },
@@ -149,6 +149,8 @@ struct P2cEntryFile {
     resell: bool,
     #[serde(default)]
     enable_tpu_p2c_update: bool,
+    #[serde(default)]
+    tpu_leader: bool,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -179,7 +181,7 @@ pub fn uuid_to_string(uuid: &Uuid) -> String {
 pub fn load_config_from_file(path: &str) -> Result<Config, Box<dyn std::error::Error>> {
     let text = fs::read_to_string(Path::new(path))?;
     let file: ConfigFile = serde_json::from_str(&text)?;
-    Ok(Config::V4(ConfigV4 {
+    Ok(Config::V5(ConfigV5 {
         block_engine: BlockEngineV4 {
             sets: file
                 .block_engine
@@ -200,17 +202,18 @@ pub fn load_config_from_file(path: &str) -> Result<Config, Box<dyn std::error::E
                 .collect(),
             config: BundlesConfig::from(&file.block_engine.config),
         },
-        p2c: P2cV4 {
+        p2c: P2cV5 {
             sets: file
                 .p2c
                 .sets
                 .into_iter()
-                .map(|e| P2cEntryV4 {
+                .map(|e| P2cEntryV5 {
                     name: name_from_str(&e.name),
                     url: e.url,
                     mev: e.mev,
                     resell: e.resell,
                     enable_tpu_p2c_update: e.enable_tpu_p2c_update,
+                    tpu_leader: e.tpu_leader,
                 })
                 .collect(),
         },
@@ -247,8 +250,8 @@ pub fn load_config_from_file(path: &str) -> Result<Config, Box<dyn std::error::E
 
 fn config_to_file(cfg: &Config) -> Result<ConfigFile, Box<dyn std::error::Error>> {
     let v4 = cfg
-        .to_v4()
-        .map_err(|_| "unsupported config schema (reserved v1); migrate to V4 before dumping")?;
+        .to_v5()
+        .map_err(|_| "unsupported config schema (reserved v1); migrate to V5 before dumping")?;
     Ok(ConfigFile {
         block_engine: SetsFileBe {
             sets: v4
@@ -281,6 +284,7 @@ fn config_to_file(cfg: &Config) -> Result<ConfigFile, Box<dyn std::error::Error>
                     mev: e.mev,
                     resell: e.resell,
                     enable_tpu_p2c_update: e.enable_tpu_p2c_update,
+                    tpu_leader: e.tpu_leader,
                 })
                 .collect(),
         },
@@ -359,15 +363,16 @@ pub fn proposal_exists(rpc: &RpcClient, pda: &Pubkey) -> bool {
 }
 
 fn display_config_payload(cfg: &Config) {
-    let Ok(v4) = cfg.to_v4() else {
+    let Ok(v4) = cfg.to_v5() else {
         println!("   schema: unsupported (reserved v1)");
         return;
     };
     let schema = match cfg {
         Config::V1 => "unsupported-v1",
-        Config::V2(_) => "v2→v4",
-        Config::V3(_) => "v3→v4",
-        Config::V4(_) => "v4",
+        Config::V2(_) => "v2→v5",
+        Config::V3(_) => "v3→v5",
+        Config::V4(_) => "v4→v5",
+        Config::V5(_) => "v5",
     };
     println!("   schema: {schema}");
     println!("   {}", "block_engine".yellow());
@@ -392,8 +397,8 @@ fn display_config_payload(cfg: &Config) {
     for entry in &v4.p2c.sets {
         println!("     [{}]", uuid_to_string(&entry.name));
         println!(
-            "       {} (mev={}, resell={}, enable_tpu_p2c_update={})",
-            entry.url, entry.mev, entry.resell, entry.enable_tpu_p2c_update
+            "       {} (mev={}, resell={}, enable_tpu_p2c_update={}, tpu_leader={})",
+            entry.url, entry.mev, entry.resell, entry.enable_tpu_p2c_update, entry.tpu_leader
         );
     }
     println!("   {}", "virtual_priority".yellow());
