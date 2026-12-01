@@ -1384,6 +1384,73 @@ mod tests {
         assert!(!cfg.migrate_to_v4());
     }
 
+    fn p2c_v5_entry(mev: bool, resell: bool, tpu_leader: bool) -> P2cEntryV5 {
+        P2cEntryV5 {
+            name: Uuid::from_str_truncated("p2c"),
+            url: "https://p2c".to_string(),
+            mev,
+            resell,
+            enable_tpu_p2c_update: false,
+            tpu_leader,
+        }
+    }
+
+    #[test]
+    fn v4_migrates_to_v5_with_tpu_leader_off() {
+        let mut v4 = ConfigV4::empty();
+        v4.p2c.sets.push(P2cEntryV4 {
+            name: Uuid::from_str_truncated("p2c"),
+            url: "https://p2c".to_string(),
+            mev: true,
+            resell: true,
+            enable_tpu_p2c_update: true,
+        });
+        v4.sch_config.rs_enforce = true;
+        let mut cfg = Config::V4(v4.clone());
+        assert!(cfg.migrate_to_v5());
+        let v5 = cfg.as_v5().unwrap();
+        assert_eq!(v5.p2c.sets[0].url, "https://p2c");
+        assert!(v5.p2c.sets[0].mev && v5.p2c.sets[0].resell);
+        assert!(v5.p2c.sets[0].enable_tpu_p2c_update);
+        assert!(!v5.p2c.sets[0].tpu_leader);
+        assert!(v5.sch_config.rs_enforce);
+        assert!(!v5.any_tpu_leader_enabled());
+        assert!(!cfg.migrate_to_v5());
+        // V5 projects back down to the original V4 for V4-only readers.
+        assert_eq!(cfg.to_v4().unwrap(), v4);
+    }
+
+    #[test]
+    fn v2_projects_to_v5() {
+        let cfg = config_v2_with_be(vec![], true);
+        let v5 = cfg.to_v5().unwrap();
+        assert!(v5.p2c.sets.iter().all(|set| !set.tpu_leader));
+        assert!(Config::V1.to_v5().is_err());
+    }
+
+    #[test]
+    fn v5_tpu_leader_requires_mev() {
+        let limits = ConfigLimits::default();
+        let mut v5 = ConfigV5::empty();
+        v5.p2c.sets.push(p2c_v5_entry(false, true, true));
+        assert!(Config::V5(v5.clone()).validate(&limits).is_err());
+
+        v5.p2c.sets[0] = p2c_v5_entry(true, false, true);
+        assert!(Config::V5(v5.clone()).validate(&limits).is_ok());
+        assert!(v5.any_tpu_leader_enabled());
+        assert!(!v5.any_tpu_p2c_update_enabled());
+    }
+
+    #[test]
+    fn v5_borsh_round_trip() {
+        let mut v5 = ConfigV5::empty();
+        v5.p2c.sets.push(p2c_v5_entry(true, true, true));
+        let cfg = Config::V5(v5);
+        let bytes = borsh::to_vec(&cfg).unwrap();
+        assert_eq!(bytes[0], 4, "V5 must keep discriminant 4");
+        assert_eq!(Config::try_from_slice(&bytes).unwrap(), cfg);
+    }
+
     #[test]
     fn v4_block_engine_options_round_trip() {
         let mut v4 = ConfigV4::empty();
