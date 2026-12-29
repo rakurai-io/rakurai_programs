@@ -25,7 +25,7 @@ security_txt! {
 
 pub mod sdk;
 
-declare_id!("4qRZaFzf7MvgfBTCP9grb69cCST8UmKHPtkpGAgkJosD");
+declare_id!("rKtiPTD7WuCdEEQ2JXWgAmZHHL9iZLc3niCXwtS7wSH");
 
 /// PDA Seeds
 

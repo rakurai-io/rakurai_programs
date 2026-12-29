@@ -1086,6 +1086,32 @@ pub fn update_transferred_amount_ix(
     }
 }
 
+pub struct UpdateManagerAuthorityV1Accounts {
+    pub revenue_share_account: Pubkey,
+    pub manager_authority: Pubkey,
+    pub new_manager_authority: Pubkey,
+}
+
+/// Transfers TCAV1 / MCAV1 `manager_authority`. Both the current and the new manager must sign.
+pub fn update_manager_authority_v1_ix(program_id: Pubkey, accounts: UpdateManagerAuthorityV1Accounts) -> Instruction {
+    let UpdateManagerAuthorityV1Accounts {
+        revenue_share_account,
+        manager_authority,
+        new_manager_authority,
+    } = accounts;
+
+    Instruction {
+        program_id,
+        data: crate::instruction::UpdateManagerAuthorityV1 {}.data(),
+        accounts: crate::accounts::UpdateManagerAuthorityV1 {
+            revenue_share_account,
+            manager_authority,
+            new_manager_authority,
+        }
+        .to_account_metas(None),
+    }
+}
+
 pub struct UpdateDeficitArgs {
     pub update: crate::state::DeficitUpdate,
 }
@@ -1699,6 +1725,32 @@ pub fn update_p2c_subscription_config_ix(
             p2c_subscription_account,
             config,
             manager_authority,
+        }
+        .to_account_metas(None),
+    }
+}
+
+pub struct UpdateP2CManagerAuthorityAccounts {
+    pub p2c_subscription_account: Pubkey,
+    pub manager_authority: Pubkey,
+    pub new_manager_authority: Pubkey,
+}
+
+/// Transfers PSA `manager_authority`. Both the current and the new manager must sign.
+pub fn update_p2c_manager_authority_ix(program_id: Pubkey, accounts: UpdateP2CManagerAuthorityAccounts) -> Instruction {
+    let UpdateP2CManagerAuthorityAccounts {
+        p2c_subscription_account,
+        manager_authority,
+        new_manager_authority,
+    } = accounts;
+
+    Instruction {
+        program_id,
+        data: crate::instruction::UpdateP2cManagerAuthority {}.data(),
+        accounts: crate::accounts::UpdateP2CManagerAuthority {
+            p2c_subscription_account,
+            manager_authority,
+            new_manager_authority,
         }
         .to_account_metas(None),
     }

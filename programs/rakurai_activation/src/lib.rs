@@ -21,7 +21,7 @@ security_txt! {
 pub mod sdk;
 pub mod state;
 
-declare_id!("pmQHMpnpA534JmxEdwY3ADfwDBFmy5my3CeutHM2QTt");
+declare_id!("rAKACC6Qw8HYa87ntGPRbfYEMnK2D9JVLsmZaKPpMmi");
 
 #[program]
 pub mod rakurai_activation {

@@ -30,7 +30,7 @@ pub use state::{
     TipsCollectionAccount, TipsCollectionAccountV1, RAKURAI_REVENUE_NAME,
 };
 
-declare_id!("A37zgM34Q43gKAxBWQ9zSbQRRhjPqGK8jM49H7aWqNVB");
+declare_id!("RAkd1EJg45QQHeuXy7JEWBhdNvsd64Z5PbZJWQT96iB");
 
 #[program]
 pub mod reward_distribution {
@@ -1149,6 +1149,26 @@ pub mod reward_distribution {
         Ok(())
     }
 
+    /// Hands a TCAV1 / MCAV1 vault to a new manager; ledger, deficit and lamports are untouched.
+    /// Current and new manager must both sign, so a mistyped key cannot lock the vault.
+    pub fn update_manager_authority_v1(ctx: Context<UpdateManagerAuthorityV1>) -> Result<()> {
+        UpdateManagerAuthorityV1::auth(&ctx)?;
+
+        let revenue_share_account = &mut ctx.accounts.revenue_share_account;
+        let previous_manager_authority = revenue_share_account.manager_authority;
+        revenue_share_account.manager_authority = ctx.accounts.new_manager_authority.key();
+        revenue_share_account.validate()?;
+
+        emit!(RevenueManagerAuthorityUpdatedEvent {
+            revenue_share_account: revenue_share_account.key(),
+            share_kind: revenue_share_account.share_kind,
+            previous_manager_authority,
+            manager_authority: revenue_share_account.manager_authority,
+        });
+
+        Ok(())
+    }
+
     /// Marks a claimed TCAV1 epoch as `block_reward_converted`.
     pub fn update_epoch_converted_to_block_reward_v1(
         ctx: Context<UpdateEpochConvertedToBlockRewardV1>,
@@ -1414,6 +1434,25 @@ pub mod reward_distribution {
             block_reward_conversion_enabled,
             grace_epochs: p2c.grace_epochs,
             record_authority: p2c.record_authority,
+        });
+
+        Ok(())
+    }
+
+    /// Hands a PSA to a new manager; ledger, deficit, status and lamports are untouched.
+    /// Current and new manager must both sign, so a mistyped key cannot lock the escrow.
+    pub fn update_p2c_manager_authority(ctx: Context<UpdateP2CManagerAuthority>) -> Result<()> {
+        UpdateP2CManagerAuthority::auth(&ctx)?;
+
+        let p2c = &mut ctx.accounts.p2c_subscription_account;
+        let previous_manager_authority = p2c.manager_authority;
+        p2c.manager_authority = ctx.accounts.new_manager_authority.key();
+        p2c.validate()?;
+
+        emit!(P2CManagerAuthorityUpdatedEvent {
+            p2c_subscription_account: p2c.key(),
+            previous_manager_authority,
+            manager_authority: p2c.manager_authority,
         });
 
         Ok(())
@@ -2731,6 +2770,27 @@ impl UpdateRevenueShareConfigV1<'_> {
     }
 }
 
+/// Transfers TCAV1 / MCAV1 manager authority.
+#[derive(Accounts)]
+pub struct UpdateManagerAuthorityV1<'info> {
+    #[account(mut)]
+    pub revenue_share_account: Account<'info, RevenueShareAccountV1>,
+
+    /// Current manager.
+    pub manager_authority: Signer<'info>,
+
+    /// Incoming manager; signs to prove the key is held.
+    pub new_manager_authority: Signer<'info>,
+}
+
+impl UpdateManagerAuthorityV1<'_> {
+    fn auth(ctx: &Context<UpdateManagerAuthorityV1>) -> Result<()> {
+        ctx.accounts
+            .revenue_share_account
+            .auth_manager_signer(ctx.accounts.manager_authority.key())
+    }
+}
+
 /// Marks a claimed TCAV1 epoch as converted to block rewards.
 #[derive(Accounts)]
 #[instruction(epoch: u64)]
@@ -2939,6 +2999,27 @@ impl UpdateP2CSubscriptionConfig<'_> {
             commission_account,
             ctx.accounts.config.max_commission_bps,
         )
+    }
+}
+
+/// Transfers PSA manager authority.
+#[derive(Accounts)]
+pub struct UpdateP2CManagerAuthority<'info> {
+    #[account(mut)]
+    pub p2c_subscription_account: Account<'info, P2CSubscriptionAccount>,
+
+    /// Current manager.
+    pub manager_authority: Signer<'info>,
+
+    /// Incoming manager; signs to prove the key is held.
+    pub new_manager_authority: Signer<'info>,
+}
+
+impl UpdateP2CManagerAuthority<'_> {
+    fn auth(ctx: &Context<UpdateP2CManagerAuthority>) -> Result<()> {
+        ctx.accounts
+            .p2c_subscription_account
+            .auth_manager_signer(ctx.accounts.manager_authority.key())
     }
 }
 
@@ -3210,6 +3291,14 @@ pub struct RevenueShareConfigUpdatedEvent {
 }
 
 #[event]
+pub struct RevenueManagerAuthorityUpdatedEvent {
+    pub revenue_share_account: Pubkey,
+    pub share_kind: RevenueKind,
+    pub previous_manager_authority: Pubkey,
+    pub manager_authority: Pubkey,
+}
+
+#[event]
 pub struct RevenueEpochConvertedToBlockRewardUpdatedEvent {
     pub revenue_share_account: Pubkey,
     pub share_kind: RevenueKind,
@@ -3293,6 +3382,13 @@ pub struct P2CSubscriptionConfigUpdatedEvent {
     pub block_reward_conversion_enabled: bool,
     pub grace_epochs: u8,
     pub record_authority: Pubkey,
+}
+
+#[event]
+pub struct P2CManagerAuthorityUpdatedEvent {
+    pub p2c_subscription_account: Pubkey,
+    pub previous_manager_authority: Pubkey,
+    pub manager_authority: Pubkey,
 }
 
 #[event]
